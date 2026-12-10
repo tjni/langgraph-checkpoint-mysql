@@ -588,3 +588,27 @@ async def test_pending_sends_migration(saver_name: str) -> None:
             TASKS: ["send-1", "send-2", "send-3"]
         }
         assert TASKS in search_results[0].checkpoint["channel_versions"]
+
+
+async def test_restore_checkpoint_without_inline_channel_values() -> None:
+    async with _saver("aiomysql") as saver:
+        checkpoint = empty_checkpoint()
+        checkpoint["channel_versions"] = {"messages": "1"}
+        checkpoint["channel_values"] = {"messages": ["saved"]}
+        config = await saver.aput(
+            {"configurable": {"thread_id": "legacy", "checkpoint_ns": ""}},
+            checkpoint,
+            {},
+            checkpoint["channel_versions"],
+        )
+        # Older savers stored every channel in checkpoint_blobs.
+        async with saver._cursor() as cur:
+            await cur.execute(
+                "UPDATE checkpoints SET checkpoint = JSON_REMOVE(checkpoint, '$.channel_values')"
+                " WHERE thread_id = %s",
+                ("legacy",),
+            )
+
+        restored = await saver.aget_tuple(config)
+        assert restored is not None
+        assert restored.checkpoint["channel_values"] == checkpoint["channel_values"]

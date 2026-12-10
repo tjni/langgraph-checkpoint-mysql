@@ -459,3 +459,27 @@ def test_pending_sends_migration(saver_name: str) -> None:
             TASKS: ["send-1", "send-2", "send-3"]
         }
         assert TASKS in search_results[0].checkpoint["channel_versions"]
+
+
+def test_restore_checkpoint_without_inline_channel_values() -> None:
+    with _saver("base") as saver:
+        checkpoint = empty_checkpoint()
+        checkpoint["channel_versions"] = {"messages": "1"}
+        checkpoint["channel_values"] = {"messages": ["saved"]}
+        config = saver.put(
+            {"configurable": {"thread_id": "legacy", "checkpoint_ns": ""}},
+            checkpoint,
+            {},
+            checkpoint["channel_versions"],
+        )
+        # Older savers stored every channel in checkpoint_blobs.
+        with saver._cursor() as cur:
+            cur.execute(
+                "UPDATE checkpoints SET checkpoint = JSON_REMOVE(checkpoint, '$.channel_values')"
+                " WHERE thread_id = %s",
+                ("legacy",),
+            )
+
+        restored = saver.get_tuple(config)
+        assert restored is not None
+        assert restored.checkpoint["channel_values"] == checkpoint["channel_values"]
